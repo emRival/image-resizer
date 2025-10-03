@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Alat Ubah Ukuran Foto Ijazah</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .crop-wrapper {
+            position: relative;
+            overflow: hidden;
+            background-color: #1a202c; /* Warna latar belakang area preview */
+            border-radius: 0.5rem;
+            width: 100%;
+            height: 100%;
+            user-select: none;
+            transition: background-color 0.3s; /* Transisi untuk perubahan warna */
+        }
+        #image-to-crop {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform-origin: center;
+            max-width: none;
+            max-height: none;
+            cursor: move;
+        }
+        #crop-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            border: 2px dashed white;
+            box-shadow: 0 0 0 9999px rgba(26, 32, 44, 0.7); /* Overlay gelap di luar area crop */
+            pointer-events: none; /* Biarkan event mouse menembus ke gambar di bawah */
+        }
+        /* Penanda Tengah */
+        .center-marker-horz, .center-marker-vert {
+            position: absolute;
+            background-color: rgba(255, 255, 255, 0.5);
+            pointer-events: none;
+        }
+        .center-marker-horz {
+            top: 50%;
+            left: 10%;
+            width: 80%;
+            height: 1px;
+            transform: translateY(-50%);
+        }
+        .center-marker-vert {
+            left: 50%;
+            top: 10%;
+            height: 80%;
+            width: 1px;
+            transform: translateX(-50%);
+        }
+        /* Scrollbar styling */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1a202c;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #4a5568;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #718096;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-200 antialiased">
+
+    <!-- Kontainer Utama -->
+    <div class="container mx-auto px-4 py-8 md:py-12">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-white">Alat Pengubah Ukuran Foto</h1>
+            <p class="text-lg text-gray-400 mt-2">Unggah, sesuaikan, dan unduh foto untuk ijazah atau keperluan lainnya.</p>
+        </header>
+
+        <!-- Area Unggah -->
+        <div class="max-w-3xl mx-auto bg-gray-800 border border-gray-700 rounded-lg p-6 shadow-lg mb-8 space-y-4">
+            <!-- Unggah Foto -->
+            <label for="file-upload" class="flex flex-col items-center justify-center w-full h-48 border-2 border-gray-600 border-dashed rounded-lg cursor-pointer bg-gray-700 hover:bg-gray-600 transition-colors">
+                <div class="flex flex-col items-center justify-center pt-5 pb-6">
+                    <svg class="w-10 h-10 mb-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
+                    <p class="mb-2 text-sm text-gray-400"><span class="font-semibold">Klik untuk unggah foto</span> atau seret dan lepas</p>
+                    <p class="text-xs text-gray-500">Bisa unggah banyak file sekaligus (JPG, PNG, WEBP)</p>
+                </div>
+                <input id="file-upload" type="file" class="hidden" multiple accept="image/png, image/jpeg, image/webp" />
+            </label>
+            <!-- Unggah CSV & Template -->
+            <div class="flex flex-col sm:flex-row justify-center items-center gap-4">
+                <label for="csv-upload" class="inline-block bg-indigo-600 text-white font-bold py-2 px-5 rounded-lg transition hover:bg-indigo-700 shadow-md cursor-pointer w-full sm:w-auto text-center">
+                    Unggah Data CSV (Nama,NISN)
+                </label>
+                <input id="csv-upload" type="file" class="hidden" accept=".csv" />
+                <button id="download-template-btn" class="inline-block bg-gray-600 text-white font-bold py-2 px-5 rounded-lg transition hover:bg-gray-700 shadow-md w-full sm:w-auto">
+                    Unduh Template
+                </button>
+            </div>
+            <p id="csv-status" class="text-xs text-gray-500 mt-2 text-center">Belum ada data CSV yang diunggah.</p>
+        </div>
+
+        <!-- Galeri Gambar yang Diunggah -->
+        <div id="image-gallery-container" class="hidden">
+             <h2 class="text-2xl font-semibold text-center mb-6">Daftar Foto</h2>
+            <div id="image-gallery" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                <!-- Gambar yang diunggah akan muncul di sini -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Editor -->
+    <div id="editor-modal" class="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center p-4 z-50 hidden">
+        <div class="bg-gray-800 rounded-lg shadow-2xl w-full max-w-5xl h-full max-h-[90vh] flex flex-col md:flex-row overflow-hidden">
+            
+            <!-- Panel Kiri: Area Preview & Cropping -->
+            <div class="w-full md:w-2/3 p-4 flex flex-col items-center justify-center bg-gray-900">
+                <div id="crop-wrapper" class="crop-wrapper">
+                    <img id="image-to-crop" src="" alt="Preview Gambar">
+                    <div id="crop-box">
+                        <div class="center-marker-horz"></div>
+                        <div class="center-marker-vert"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel Kanan: Kontrol & Pengaturan -->
+            <div class="w-full md:w-1/3 p-6 bg-gray-800 overflow-y-auto">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="text-xl font-bold text-white">Panel Editing</h3>
+                    <button id="close-modal" class="text-gray-400 hover:text-white transition-colors text-3xl leading-none">&times;</button>
+                </div>
+
+                <!-- Pengaturan Ukuran -->
+                <div class="mb-6">
+                    <label class="block text-sm font-medium mb-2 text-gray-300">Rasio Ukuran Foto</label>
+                    <div class="flex space-x-2">
+                        <button data-ratio="3/4" class="ratio-btn flex-1 bg-gray-600 text-white py-2 px-4 rounded-md font-semibold transition hover:bg-gray-500">3x4</button>
+                        <button data-ratio="4/6" class="ratio-btn flex-1 bg-blue-600 text-white py-2 px-4 rounded-md font-semibold transition hover:bg-blue-700">4x6</button>
+                        <button data-ratio="custom" class="ratio-btn flex-1 bg-gray-600 text-white py-2 px-4 rounded-md font-semibold transition hover:bg-gray-500">Custom</button>
+                    </div>
+                    <div id="custom-ratio-inputs" class="hidden mt-2 flex items-center space-x-2">
+                        <input type="number" id="custom-ratio-width" placeholder="W" class="w-full bg-gray-700 border border-gray-600 text-white rounded-md p-2 text-center" min="1">
+                        <span class="text-gray-400 font-bold">:</span>
+                        <input type="number" id="custom-ratio-height" placeholder="H" class="w-full bg-gray-700 border border-gray-600 text-white rounded-md p-2 text-center" min="1">
+                    </div>
+                </div>
+
+                <!-- Pengaturan Latar Belakang -->
+                 <div class="mb-6">
+                    <label class="block text-sm font-medium mb-2 text-gray-300">Latar &amp; Batas</label>
+                    <div class="flex items-center space-x-4 bg-gray-700 p-3 rounded-lg">
+                        <div class="flex-shrink-0">
+                           <label for="bg-color" class="cursor-pointer">Warna Latar:</label>
+                           <input type="color" id="bg-color" value="#ff0000" class="w-10 h-10 rounded border-none bg-gray-600 cursor-pointer">
+                        </div>
+                        <div class="flex-grow">
+                            <label for="bg-width" class="block text-xs mb-1">Lebar Batas Luar: <span id="bg-width-label">0</span>px</label>
+                            <input type="range" id="bg-width" min="0" max="50" value="0" class="w-full h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pengaturan Zoom -->
+                <div class="mb-6">
+                    <label class="block text-sm font-medium mb-2 text-gray-300">Zoom Gambar</label>
+                    <div class="flex items-center space-x-2 bg-gray-700 p-2 rounded-lg">
+                        <button id="zoom-out-btn" class="flex-shrink-0 w-10 h-10 bg-gray-600 rounded-md font-bold text-xl transition hover:bg-gray-500">-</button>
+                        <input id="zoom-slider" type="range" min="0.1" max="3" value="1" step="0.01" class="flex-grow w-full h-2 bg-gray-500 rounded-lg appearance-none cursor-pointer">
+                        <button id="zoom-in-btn" class="flex-shrink-0 w-10 h-10 bg-gray-600 rounded-md font-bold text-xl transition hover:bg-gray-500">+</button>
+                        <span id="zoom-label" class="text-sm font-mono w-16 text-center bg-gray-800 py-1 rounded">100%</span>
+                    </div>
+                </div>
+
+                <!-- Nama File (dari CSV) -->
+                <div id="filename-section" class="mb-8 space-y-2">
+                    <label class="block text-sm font-medium text-gray-300">Penamaan File Otomatis</label>
+                    <input type="text" id="name-search" class="w-full bg-gray-700 border border-gray-600 text-white rounded-md p-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Cari nama...">
+                    <select id="name-select" class="w-full bg-gray-700 border border-gray-600 text-white rounded-md p-2 focus:ring-blue-500 focus:border-blue-500"></select>
+                    <select id="filename-format" class="w-full bg-gray-700 border border-gray-600 text-white rounded-md p-2 focus:ring-blue-500 focus:border-blue-500">
+                        <option value="nama-nisn">Format: Nama - NISN</option>
+                        <option value="nisn">Format: NISN Saja</option>
+                        <option value="nama">Format: Nama Saja</option>
+                    </select>
+                    <input type="text" id="filename-preview" class="w-full bg-gray-900 border border-gray-700 text-gray-400 rounded-md p-2" readonly placeholder="Hasil nama file...">
+                </div>
+                
+                <!-- Tombol Aksi -->
+                <div class="space-y-3">
+                    <button id="download-btn" class="w-full bg-green-600 text-white font-bold py-3 px-4 rounded-lg transition hover:bg-green-700 shadow-lg">
+                        Unduh Gambar
+                    </button>
+                     <button id="close-editor-btn" class="w-full bg-gray-600 text-white font-bold py-2 px-4 rounded-lg transition hover:bg-gray-500">
+                        Tutup
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    // Elemen-elemen DOM
+    const fileUpload = document.getElementById('file-upload');
+    const csvUpload = document.getElementById('csv-upload');
+    const csvStatus = document.getElementById('csv-status');
+    const downloadTemplateBtn = document.getElementById('download-template-btn');
+    const galleryContainer = document.getElementById('image-gallery-container');
+    const gallery = document.getElementById('image-gallery');
+    const editorModal = document.getElementById('editor-modal');
+    const closeModalBtn = document.getElementById('close-modal');
+    const closeEditorBtn = document.getElementById('close-editor-btn');
+    const imageToCrop = document.getElementById('image-to-crop');
+    const cropWrapper = document.getElementById('crop-wrapper');
+    const cropBox = document.getElementById('crop-box');
+    const ratioButtons = document.querySelectorAll('.ratio-btn');
+    const customRatioInputs = document.getElementById('custom-ratio-inputs');
+    const customRatioWidth = document.getElementById('custom-ratio-width');
+    const customRatioHeight = document.getElementById('custom-ratio-height');
+    const bgColorInput = document.getElementById('bg-color');
+    const bgWidthInput = document.getElementById('bg-width');
+    const bgWidthLabel = document.getElementById('bg-width-label');
+    const zoomSlider = document.getElementById('zoom-slider');
+    const zoomOutBtn = document.getElementById('zoom-out-btn');
+    const zoomInBtn = document.getElementById('zoom-in-btn');
+    const zoomLabel = document.getElementById('zoom-label');
+    const filenameSection = document.getElementById('filename-section');
+    const nameSearch = document.getElementById('name-search');
+    const nameSelect = document.getElementById('name-select');
+    const filenameFormat = document.getElementById('filename-format');
+    const filenamePreview = document.getElementById('filename-preview');
+    const downloadBtn = document.getElementById('download-btn');
+
+    let currentImageElement = null;
+    let originalImageSrc = '';
+    let isDragging = false;
+    let startPos = { x: 0, y: 0 };
+    let imagePos = { x: 0, y: 0 };
+    let zoomLevel = 1;
+    let csvData = [];
+
+    // Menangani unduhan template CSV
+    downloadTemplateBtn.addEventListener('click', () => {
+        const csvContent = "Nama,NISN\nContoh Siswa,1234567890\n";
+        const bom = new Uint8Array([0xEF, 0xBB, 0xBF]); // UTF-8 BOM
+        const blob = new Blob([bom, csvContent], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement("a");
+        const url = URL.createObjectURL(blob);
+        link.setAttribute("href", url);
+        link.setAttribute("download", "template_data_siswa.csv");
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    });
+
+    // Menangani unggahan file foto
+    fileUpload.addEventListener('change', (e) => {
+        gallery.innerHTML = '';
+        const files = e.target.files;
+        if (files.length > 0) {
+            galleryContainer.classList.remove('hidden');
+            Array.from(files).forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const div = document.createElement('div');
+                    div.className = 'relative group cursor-pointer aspect-w-3 aspect-h-4 bg-gray-700 rounded-lg overflow-hidden';
+                    
+                    const img = document.createElement('img');
+                    img.src = event.target.result;
+                    img.dataset.filename = file.name.split('.').slice(0, -1).join('.');
+                    img.className = 'object-cover w-full h-full transition-transform duration-300 group-hover:scale-110';
+                    
+                    const overlay = document.createElement('div');
+                    overlay.className = 'absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-50 transition-all flex items-center justify-center';
+                    
+                    const text = document.createElement('p');
+                    text.textContent = 'Edit';
+                    text.className = 'text-white font-bold opacity-0 group-hover:opacity-100 transition-opacity';
+
+                    const deleteBtn = document.createElement('button');
+                    deleteBtn.innerHTML = '&times;';
+                    deleteBtn.className = 'absolute top-1 right-1 w-6 h-6 bg-red-600 text-white rounded-full flex items-center justify-center text-lg font-bold opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-700';
+                    deleteBtn.addEventListener('click', (e) => {
+                        e.stopPropagation(); 
+                        div.remove();
+                    });
+
+                    overlay.appendChild(text);
+                    div.appendChild(img);
+                    div.appendChild(overlay);
+                    div.appendChild(deleteBtn);
+
+                    div.addEventListener('click', () => openEditor(img));
+                    gallery.appendChild(div);
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+    });
+
+    // Menangani unggahan file CSV
+    csvUpload.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            const text = event.target.result;
+            const rows = text.split(/\r?\n/).filter(row => row.trim() !== '');
+            const headers = rows.shift().split(',').map(h => h.trim().toLowerCase());
+            
+            const nameIndex = headers.indexOf('nama');
+            const nisnIndex = headers.indexOf('nisn');
+
+            if (nameIndex === -1 || nisnIndex === -1) {
+                alert('File CSV harus memiliki kolom "Nama" dan "NISN".');
+                return;
+            }
+
+            csvData = rows.map(row => {
+                const values = row.split(',');
+                return {
+                    nama: values[nameIndex]?.trim(),
+                    nisn: values[nisnIndex]?.trim()
+                };
+            }).filter(d => d.nama && d.nisn); // Filter data yang tidak lengkap
+            
+            populateNameDropdown();
+            csvStatus.textContent = `${csvData.length} data berhasil diimpor.`;
+            csvStatus.classList.add('text-green-400');
+        };
+        reader.readAsText(file);
+    });
+    
+    function populateNameDropdown() {
+        nameSelect.innerHTML = '<option value="-1">-- Pilih Nama --</option>';
+        csvData.forEach((data, index) => {
+            const option = document.createElement('option');
+            option.value = index;
+            option.textContent = data.nama;
+            nameSelect.appendChild(option);
+        });
+    }
+
+    function updateFilename() {
+        const selectedIndex = parseInt(nameSelect.value, 10);
+        if (selectedIndex < 0 || !csvData[selectedIndex]) {
+            filenamePreview.value = '';
+            return;
+        }
+
+        const data = csvData[selectedIndex];
+        const format = filenameFormat.value;
+        
+        switch(format) {
+            case 'nisn':
+                filenamePreview.value = data.nisn;
+                break;
+            case 'nama':
+                filenamePreview.value = data.nama;
+                break;
+            case 'nama-nisn':
+            default:
+                filenamePreview.value = `${data.nama} - ${data.nisn}`;
+                break;
+        }
+    }
+
+    nameSelect.addEventListener('change', updateFilename);
+    filenameFormat.addEventListener('change', updateFilename);
+
+    // Filter nama di dropdown
+    nameSearch.addEventListener('input', () => {
+        const filter = nameSearch.value.toLowerCase();
+        const options = nameSelect.options;
+        let firstMatchIndex = -1;
+
+        for (let i = 0; i < options.length; i++) {
+            const option = options[i];
+            const txtValue = option.textContent || option.innerText;
+            if (option.value === "-1") {
+                option.style.display = "";
+                continue;
+            }
+            if (txtValue.toLowerCase().indexOf(filter) > -1) {
+                option.style.display = "";
+                if (firstMatchIndex === -1) {
+                    firstMatchIndex = option.value;
+                }
+            } else {
+                option.style.display = "none";
+            }
+        }
+        
+        nameSelect.value = firstMatchIndex > -1 ? firstMatchIndex : "-1";
+        updateFilename();
+    });
+    
+    function openEditor(imgElement) {
+        currentImageElement = imgElement;
+        originalImageSrc = imgElement.src;
+        
+        if (csvData.length > 0) {
+            filenameSection.style.display = 'block';
+        } else {
+            filenameSection.style.display = 'none';
+        }
+
+        // Reset search field and filter
+        nameSearch.value = '';
+        const options = nameSelect.options;
+        for (let i = 0; i < options.length; i++) {
+            options[i].style.display = "";
+        }
+
+        imageToCrop.onload = () => {
+            if (imgElement.dataset.settings) {
+                loadSettings(JSON.parse(imgElement.dataset.settings));
+            } else {
+                resetEditorState();
+            }
+            editorModal.classList.remove('hidden');
+            editorModal.classList.add('flex');
+        };
+        
+        imageToCrop.src = originalImageSrc;
+        if (imageToCrop.complete) imageToCrop.onload();
+    }
+
+    function saveAndCloseEditor() {
+        if (currentImageElement) {
+            const settings = {
+                zoom: zoomLevel,
+                pos: imagePos,
+                bgColor: bgColorInput.value,
+                bgWidth: bgWidthInput.value,
+                ratio: getActiveRatio(),
+                nameIndex: nameSelect.value,
+                format: filenameFormat.value,
+                customWidth: customRatioWidth.value,
+                customHeight: customRatioHeight.value,
+            };
+            currentImageElement.dataset.settings = JSON.stringify(settings);
+        }
+        editorModal.classList.add('hidden');
+        editorModal.classList.remove('flex');
+        currentImageElement = null;
+        imageToCrop.onload = null;
+        cropWrapper.style.backgroundColor = '#1a202c';
+    }
+
+    function getActiveRatio() {
+        const activeButton = document.querySelector('.ratio-btn.bg-blue-600');
+        if (!activeButton) return '4/6';
+        let ratio = activeButton.dataset.ratio;
+        if (ratio === 'custom') {
+            const w = customRatioWidth.value || 1;
+            const h = customRatioHeight.value || 1;
+            return `${w}/${h}`;
+        }
+        return ratio;
+    }
+    
+    function loadSettings(settings) {
+        handleZoom(settings.zoom);
+        imagePos = settings.pos;
+        updateImageTransform();
+        bgColorInput.value = settings.bgColor;
+        cropWrapper.style.backgroundColor = settings.bgColor;
+        bgWidthInput.value = settings.bgWidth;
+        bgWidthLabel.textContent = settings.bgWidth;
+        
+        const ratioIsCustom = !['3/4', '4/6'].includes(settings.ratio);
+        
+        ratioButtons.forEach(btn => {
+            const isCustom = btn.dataset.ratio === 'custom';
+            const isActive = (ratioIsCustom && isCustom) || (btn.dataset.ratio === settings.ratio && !ratioIsCustom);
+            btn.classList.toggle('bg-blue-600', isActive);
+            btn.classList.toggle('bg-gray-600', !isActive);
+        });
+        
+        if (ratioIsCustom) {
+            customRatioInputs.classList.remove('hidden');
+            customRatioWidth.value = settings.customWidth;
+            customRatioHeight.value = settings.customHeight;
+        } else {
+            customRatioInputs.classList.add('hidden');
+        }
+        setRatio(settings.ratio);
+
+        if (settings.nameIndex !== undefined) {
+            nameSelect.value = settings.nameIndex;
+            filenameFormat.value = settings.format;
+            updateFilename();
+        }
+    }
+
+    function resetEditorState() {
+        const wrapperRect = cropWrapper.getBoundingClientRect();
+        const imgNaturalWidth = imageToCrop.naturalWidth;
+        const imgNaturalHeight = imageToCrop.naturalHeight;
+
+        const scaleX = wrapperRect.width / imgNaturalWidth;
+        const scaleY = wrapperRect.height / imgNaturalHeight;
+        const initialZoom = Math.min(scaleX, scaleY) * 0.9;
+
+        handleZoom(initialZoom);
+        zoomSlider.min = initialZoom / 2;
+        zoomSlider.max = 3;
+
+        imagePos = { x: 0, y: 0 };
+        updateImageTransform();
+        
+        customRatioInputs.classList.add('hidden');
+        setRatio('4/6');
+        ratioButtons.forEach(btn => btn.classList.toggle('bg-blue-600', btn.dataset.ratio === '4/6'));
+
+        bgWidthInput.value = 0;
+        bgWidthLabel.textContent = '0';
+        bgColorInput.value = '#ff0000';
+        cropWrapper.style.backgroundColor = '#1a202c';
+
+        nameSelect.value = -1;
+        filenameFormat.value = 'nama-nisn';
+        updateFilename();
+    }
+    
+    closeModalBtn.addEventListener('click', saveAndCloseEditor);
+    closeEditorBtn.addEventListener('click', saveAndCloseEditor);
+
+    ratioButtons.forEach(button => {
+        button.addEventListener('click', () => {
+            ratioButtons.forEach(btn => {
+                btn.classList.remove('bg-blue-600');
+                btn.classList.add('bg-gray-600');
+            });
+            button.classList.add('bg-blue-600');
+            
+            if (button.dataset.ratio === 'custom') {
+                customRatioInputs.classList.remove('hidden');
+                const w = customRatioWidth.value;
+                const h = customRatioHeight.value;
+                if (w > 0 && h > 0) setRatio(`${w}/${h}`);
+            } else {
+                customRatioInputs.classList.add('hidden');
+                setRatio(button.dataset.ratio);
+            }
+        });
+    });
+
+    const updateCustomRatio = () => {
+        const w = customRatioWidth.value;
+        const h = customRatioHeight.value;
+        if (w > 0 && h > 0) {
+            setRatio(`${w}/${h}`);
+        }
+    };
+    customRatioWidth.addEventListener('input', updateCustomRatio);
+    customRatioHeight.addEventListener('input', updateCustomRatio);
+
+
+    function setRatio(ratioStr) {
+        if (!ratioStr) return;
+        const [width, height] = ratioStr.split('/').map(Number);
+        if (isNaN(width) || isNaN(height) || width <= 0 || height <= 0) return;
+
+        const wrapperRect = cropWrapper.getBoundingClientRect();
+        
+        let boxWidth, boxHeight;
+        if ((wrapperRect.width / wrapperRect.height) > (width / height)) {
+            boxHeight = wrapperRect.height * 0.9;
+            boxWidth = boxHeight * (width / height);
+        } else {
+            boxWidth = wrapperRect.width * 0.9;
+            boxHeight = boxWidth * (height / width);
+        }
+        
+        cropBox.style.width = `${boxWidth}px`;
+        cropBox.style.height = `${boxHeight}px`;
+    }
+    
+    bgColorInput.addEventListener('input', (e) => cropWrapper.style.backgroundColor = e.target.value);
+    bgWidthInput.addEventListener('input', (e) => bgWidthLabel.textContent = e.target.value);
+    
+    function updateZoomDisplay() {
+        const displayZoom = (zoomLevel * 100).toFixed(0);
+        zoomLabel.textContent = `${displayZoom}%`;
+    }
+
+    function handleZoom(newZoom) {
+        newZoom = parseFloat(newZoom);
+        const maxZoom = parseFloat(zoomSlider.max);
+        const minZoom = parseFloat(zoomSlider.min);
+        if (newZoom > maxZoom) newZoom = maxZoom;
+        if (newZoom < minZoom) newZoom = minZoom;
+        zoomLevel = newZoom;
+        zoomSlider.value = newZoom;
+        updateImageTransform();
+        updateZoomDisplay();
+    }
+
+    zoomSlider.addEventListener('input', (e) => handleZoom(e.target.value));
+    zoomInBtn.addEventListener('click', () => handleZoom(zoomLevel + 0.01));
+    zoomOutBtn.addEventListener('click', () => handleZoom(zoomLevel - 0.01));
+
+    function updateImageTransform() {
+        imageToCrop.style.transform = `translate(-50%, -50%) translate(${imagePos.x}px, ${imagePos.y}px) scale(${zoomLevel})`;
+    }
+
+    cropWrapper.addEventListener('mousedown', (e) => {
+        if (e.target !== imageToCrop) return;
+        e.preventDefault();
+        isDragging = true;
+        startPos.x = e.clientX - imagePos.x;
+        startPos.y = e.clientY - imagePos.y;
+        imageToCrop.style.cursor = 'grabbing';
+    });
+    window.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        imagePos.x = e.clientX - startPos.x;
+        imagePos.y = e.clientY - startPos.y;
+        updateImageTransform();
+    });
+    window.addEventListener('mouseup', () => {
+        isDragging = false;
+        imageToCrop.style.cursor = 'move';
+    });
+
+    downloadBtn.addEventListener('click', () => {
+        const filename = filenamePreview.value || currentImageElement.dataset.filename || 'foto-hasil';
+        if (csvData.length > 0 && !filename) {
+            alert('Silakan pilih nama dari daftar untuk melanjutkan.');
+            return;
+        }
+
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.src = originalImageSrc;
+        img.onload = () => {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            
+            const cropBoxRect = cropBox.getBoundingClientRect();
+            const cropWrapperRect = cropWrapper.getBoundingClientRect();
+            const ratio = cropBoxRect.width / cropBoxRect.height;
+            const finalWidth = ratio > 1 ? 709 : 472;
+            const finalHeight = finalWidth / ratio;
+            const bgWidth = parseInt(bgWidthInput.value, 10);
+            canvas.width = finalWidth + (bgWidth * 2);
+            canvas.height = finalHeight + (bgWidth * 2);
+            
+            ctx.fillStyle = bgColorInput.value;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const outputScale = finalWidth / cropBoxRect.width;
+
+            const displayedImgWidth = img.naturalWidth * zoomLevel;
+            const displayedImgHeight = img.naturalHeight * zoomLevel;
+            const displayedImgCenterX = cropWrapperRect.width / 2 + imagePos.x;
+            const displayedImgCenterY = cropWrapperRect.height / 2 + imagePos.y;
+            const displayedImgX = displayedImgCenterX - (displayedImgWidth / 2);
+            const displayedImgY = displayedImgCenterY - (displayedImgHeight / 2);
+            
+            const cropBoxX = (cropWrapperRect.width - cropBoxRect.width) / 2;
+            const cropBoxY = (cropWrapperRect.height - cropBoxRect.height) / 2;
+
+            let sx = (cropBoxX - displayedImgX) / zoomLevel;
+            let sy = (cropBoxY - displayedImgY) / zoomLevel;
+            let sWidth = cropBoxRect.width / zoomLevel;
+            let sHeight = cropBoxRect.height / zoomLevel;
+
+            let dx = bgWidth;
+            if (sx < 0) { dx += -sx * zoomLevel * outputScale; }
+            let dy = bgWidth;
+            if (sy < 0) { dy += -sy * zoomLevel * outputScale; }
+            
+            let dWidth = sWidth * zoomLevel * outputScale;
+            let dHeight = sHeight * zoomLevel * outputScale;
+
+            if (sx < 0) { sWidth += sx; sx = 0; }
+            if (sy < 0) { sHeight += sy; sy = 0; }
+            if (sx + sWidth > img.naturalWidth) { sWidth = img.naturalWidth - sx; }
+            if (sy + sHeight > img.naturalHeight) { sHeight = img.naturalHeight - sy; }
+
+            dWidth = sWidth * zoomLevel * outputScale;
+            dHeight = sHeight * zoomLevel * outputScale;
+
+            if (sWidth > 0 && sHeight > 0) {
+                ctx.drawImage(img, sx, sy, sWidth, sHeight, dx, dy, dWidth, dHeight);
+            }
+
+            const link = document.createElement('a');
+            link.download = `${filename}.jpg`;
+            link.href = canvas.toDataURL('image/jpeg', 0.95);
+            link.click();
+            
+            saveAndCloseEditor();
+        };
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (editorModal.classList.contains('hidden')) return;
+        const moveStep = e.shiftKey ? 10 : 2;
+        let moved = false;
+        switch (e.key) {
+            case 'ArrowUp': imagePos.y -= moveStep; moved = true; break;
+            case 'ArrowDown': imagePos.y += moveStep; moved = true; break;
+            case 'ArrowLeft': imagePos.x -= moveStep; moved = true; break;
+            case 'ArrowRight': imagePos.x += moveStep; moved = true; break;
+        }
+        if (moved) {
+            e.preventDefault();
+            updateImageTransform();
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        if (!editorModal.classList.contains('hidden') && currentImageElement) {
+            const settings = currentImageElement.dataset.settings ? JSON.parse(currentImageElement.dataset.settings) : null;
+            const ratioToSet = settings ? settings.ratio : '4/6';
+            setRatio(ratioToSet);
+        }
+    });
+});
+</script>
+</body>
+</html>
+
