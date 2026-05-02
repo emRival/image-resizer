@@ -7,6 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/libheif-js@1.18.2/libheif/libheif.min.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -399,6 +400,71 @@ document.addEventListener('DOMContentLoaded', () => {
         return name.endsWith('.heic') || name.endsWith('.heif') || file.type === 'image/heic' || file.type === 'image/heif';
     }
 
+    // Fallback HEIC decoder using libheif-js (no Web Workers needed, works on file://)
+    let _libheifInstance = null;
+    async function getLibheifInstance() {
+        if (_libheifInstance) return _libheifInstance;
+        if (typeof libheif === 'function') {
+            _libheifInstance = libheif();
+            return _libheifInstance;
+        }
+        if (typeof libheif === 'object' && libheif.HeifDecoder) {
+            _libheifInstance = libheif;
+            return _libheifInstance;
+        }
+        throw new Error('libheif tidak tersedia');
+    }
+
+    async function convertHeicWithLibheif(file) {
+        const heifModule = await getLibheifInstance();
+        const buffer = await file.arrayBuffer();
+        const uint8 = new Uint8Array(buffer);
+        const decoder = new heifModule.HeifDecoder();
+        const data = decoder.decode(uint8);
+        if (!data || data.length === 0) throw new Error('libheif: tidak dapat decode file HEIC');
+
+        const image = data[0];
+        const width = image.get_width();
+        const height = image.get_height();
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        const imageData = ctx.createImageData(width, height);
+
+        await new Promise((resolve, reject) => {
+            image.display(imageData, (displayData) => {
+                if (!displayData) { reject(new Error('libheif: gagal render gambar')); return; }
+                resolve();
+            });
+        });
+
+        ctx.putImageData(imageData, 0, 0);
+        return new Promise((resolve) => {
+            canvas.toBlob(resolve, 'image/jpeg', 0.95);
+        });
+    }
+
+    async function convertHeicFile(file) {
+        // Strategy 1: try heic2any (faster, but needs Web Workers / http server)
+        if (typeof heic2any !== 'undefined') {
+            try {
+                const blob = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.95 });
+                return Array.isArray(blob) ? blob[0] : blob;
+            } catch (e) {
+                console.warn('heic2any gagal, fallback ke libheif:', e.message);
+            }
+        }
+
+        // Strategy 2: fallback to libheif-js (works everywhere including file://)
+        if (typeof libheif !== 'undefined') {
+            return await convertHeicWithLibheif(file);
+        }
+
+        throw new Error('Tidak ada decoder HEIC yang tersedia.');
+    }
+
     fileUpload.addEventListener('change', async e => {
         gallery.innerHTML = '';
         const files = Array.from(e.target.files);
@@ -407,15 +473,13 @@ document.addEventListener('DOMContentLoaded', () => {
             for (const file of files) {
                 const filename = file.name.replace(/\.[^.]+$/, '');
                 if (isHeicFile(file)) {
-                    // Convert HEIC to JPEG using heic2any
+                    const placeholder = document.createElement('div');
+                    placeholder.className = 'relative bg-slate-800/50 rounded-xl overflow-hidden flex items-center justify-center border border-white/5';
+                    placeholder.style.aspectRatio = "3/4";
+                    placeholder.innerHTML = '<p class="text-indigo-400 font-mono text-xs text-center flex flex-col items-center gap-2"><svg class="animate-spin w-5 h-5 text-indigo-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>Mengkonversi HEIC...</p>';
+                    gallery.appendChild(placeholder);
                     try {
-                        const placeholder = document.createElement('div');
-                        placeholder.className = 'relative bg-slate-800/50 rounded-xl overflow-hidden flex items-center justify-center border border-white/5';
-                        placeholder.style.aspectRatio = "3/4";
-                        placeholder.innerHTML = '<p class="text-indigo-400 font-mono text-xs text-center flex flex-col items-center gap-2"><svg class="animate-spin w-5 h-5 text-indigo-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>Konversi...</p>';
-                        gallery.appendChild(placeholder);
-                        const blob = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.95 });
-                        const convertedBlob = Array.isArray(blob) ? blob[0] : blob;
+                        const convertedBlob = await convertHeicFile(file);
                         const reader = new FileReader();
                         reader.onload = ev => {
                             placeholder.remove();
@@ -424,7 +488,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         reader.readAsDataURL(convertedBlob);
                     } catch (err) {
                         console.error('HEIC conversion failed:', err);
-                        alert(`Gagal mengkonversi file HEIC: ${file.name}`);
+                        placeholder.innerHTML = `<p class="text-rose-400 text-xs text-center p-4 flex flex-col items-center gap-2"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>Gagal konversi: ${file.name}</p>`;
                     }
                 } else {
                     const reader = new FileReader();
